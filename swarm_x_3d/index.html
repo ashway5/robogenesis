@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>SWARM-X 3D — Autonomous Multi-Robot Swarm Simulator</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./node_modules/three/build/three.module.js",
+        "three/addons/": "./node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="command-shell">
+    <!-- TOP HEADER -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-pulse" aria-hidden="true"></span>
+        <div>
+          <h1>SWARM-X 3D</h1>
+          <p class="subtitle">Autonomous Multi-Robot Rescue &amp; Cooperative Intelligence</p>
+        </div>
+      </div>
+
+      <div id="challenge-banner" class="challenge-banner" hidden>
+        <span class="badge-live">CHALLENGE</span>
+        <span id="challenge-stage-text">Stage 1: Initializing...</span>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-cam-persp" type="button" class="btn btn-sm active">Perspective</button>
+        <button id="btn-cam-top" type="button" class="btn btn-sm">Top-Down</button>
+        <button id="btn-brief" type="button" class="btn btn-sm btn-outline">System Brief</button>
+        <button id="btn-challenge" type="button" class="btn btn-hero">SWARM RESCUE CHALLENGE</button>
+      </div>
+    </header>
+
+    <!-- LEFT CONTROL RAIL -->
+    <aside class="panel left-panel scroller" aria-label="Mission and visualization controls">
+      <section class="card">
+        <h2>Mission Controls</h2>
+        <div class="btn-grid">
+          <button id="btn-start" type="button" class="btn btn-green">Start Swarm</button>
+          <button id="btn-pause" type="button" class="btn btn-amber">Pause</button>
+          <button id="btn-reset" type="button" class="btn">Reset Arena</button>
+          <button id="btn-new-seed" type="button" class="btn">New Sector</button>
+        </div>
+        <label class="slider-field" for="speed-slider">
+          <span>Sim Speed: <strong id="speed-val">1.0x</strong></span>
+          <input id="speed-slider" type="range" min="0.5" max="3.0" step="0.25" value="1.0">
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>Dynamic Faults &amp; Hazards</h2>
+        <div class="btn-stack">
+          <button id="btn-add-obs" type="button" class="btn btn-amber">+ Add Dynamic Obstacle</button>
+          <button id="btn-fail-robot" type="button" class="btn btn-red">Simulate Robot Failure</button>
+          <button id="btn-recover-robots" type="button" class="btn btn-cyan">Recover Failed Robots</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3D Visualization Layers</h2>
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <input id="chk-paths" type="checkbox" checked>
+            <span>Navigation Paths (Above Terrain)</span>
+          </label>
+          <label class="toggle-row">
+            <input id="chk-coverage" type="checkbox" checked>
+            <span>Exploration Coverage Overlay</span>
+          </label>
+          <label class="toggle-row">
+            <input id="chk-radius" type="checkbox" checked>
+            <span>Obstacle Detection Radius</span>
+          </label>
+          <label class="toggle-row">
+            <input id="chk-comms" type="checkbox" checked>
+            <span>Swarm Comm Links</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Task Allocation</h2>
+        <ul id="task-list" class="compact-list"></ul>
+      </section>
+    </aside>
+
+    <!-- CENTER 3D VIEWPORT -->
+    <main class="viewport-wrap">
+      <canvas id="swarm-canvas" aria-label="3D multi-robot swarm simulation viewport"></canvas>
+
+      <div class="hud-top-left">
+        <div class="hud-pill"><span>Explored</span><strong id="hud-explored">0%</strong></div>
+        <div class="hud-pill"><span>Rescued</span><strong id="hud-rescued">0 / 6</strong></div>
+        <div class="hud-pill"><span>Active Fleet</span><strong id="hud-fleet">5 / 5</strong></div>
+        <div class="hud-pill"><span>FPS</span><strong id="hud-fps">60</strong></div>
+      </div>
+
+      <div class="hud-bottom-hint">
+        Drag to rotate &bull; Scroll to zoom &bull; Right-drag to pan &bull; Click any robot card to focus
+      </div>
+    </main>
+
+    <!-- RIGHT TELEMETRY RAIL -->
+    <aside class="panel right-panel scroller" aria-label="Robot fleet and communication telemetry">
+      <section class="card">
+        <h2>Robot Fleet Status &amp; Battery</h2>
+        <div id="fleet-cards" class="fleet-cards"></div>
+      </section>
+
+      <section class="card">
+        <h2>Communication Monitor <span id="comm-count" class="pill-count">0 pkts</span></h2>
+        <ul id="comm-log" class="feed-list scroller"></ul>
+      </section>
+    </aside>
+
+    <!-- BOTTOM ANALYTICS & TIMELINE -->
+    <footer class="bottom-dock">
+      <section class="card timeline-card">
+        <h2>Live Event Timeline</h2>
+        <ul id="event-timeline" class="feed-list scroller"></ul>
+      </section>
+
+      <section class="card analytics-card">
+        <h2>Performance Analytics</h2>
+        <div class="metrics-grid">
+          <div class="metric-tile"><span>Coverage</span><strong id="m-cov">0.0%</strong></div>
+          <div class="metric-tile"><span>Survivors</span><strong id="m-surv">0 / 6</strong></div>
+          <div class="metric-tile"><span>Avg Battery</span><strong id="m-bat">100%</strong></div>
+          <div class="metric-tile"><span>Reassignments</span><strong id="m-reas">0</strong></div>
+          <div class="metric-tile"><span>Avoidances</span><strong id="m-avoid">0</strong></div>
+          <div class="metric-tile"><span>Total Dist</span><strong id="m-dist">0.0 m</strong></div>
+        </div>
+        <canvas id="analytics-chart" width="420" height="66"></canvas>
+      </section>
+    </footer>
+  </div>
+
+  <!-- NATIVE MODAL DIALOG FOR REPORT & SYSTEM BRIEF -->
+  <dialog id="report-dialog" aria-labelledby="dialog-title" closedby="any">
+    <div class="dialog-inner">
+      <h1 id="dialog-title">SWARM-X 3D — Mission Report &amp; Architecture</h1>
+      <div id="dialog-body" class="dialog-body"></div>
+      <form method="dialog" class="dialog-actions">
+        <button value="close" class="btn btn-cyan" autofocus>Close</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>AeroClean Studio — Autonomous Vacuum SLAM &amp; Hardware Bridge</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- CLEAN COMMERCIAL TOP BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <span class="brand-name">AeroClean Studio</span>
+        <span class="version-tag">SLAM v2.4</span>
+        <span id="top-state-pill" class="state-pill">IDLE</span>
+      </div>
+
+      <div class="view-switcher" role="group" aria-label="Camera perspective">
+        <button id="btn-view-3d" type="button" class="seg-btn active">3D View</button>
+        <button id="btn-view-2d" type="button" class="seg-btn">2D SLAM</button>
+      </div>
+
+      <div class="top-actions">
+        <span id="hal-badge" class="hal-badge">HAL: Digital Twin</span>
+        <button id="btn-docs" type="button" class="btn btn-subtle">Docs &amp; Hardware Spec</button>
+        <button id="btn-dock" type="button" class="btn btn-subtle">Return to Dock</button>
+        <button id="btn-primary-run" type="button" class="btn btn-primary">Solve Maze</button>
+      </div>
+    </header>
+
+    <!-- SLIM TABBED INSPECTOR SIDEBAR -->
+    <aside class="inspector" aria-label="Mission, Hardware, and Telemetry Inspector">
+      <div class="tab-bar" role="tablist">
+        <button id="tab-mission" type="button" class="tab-btn active" role="tab" aria-selected="true">Mission</button>
+        <button id="tab-hardware" type="button" class="tab-btn" role="tab" aria-selected="false">Hardware</button>
+        <button id="tab-logs" type="button" class="tab-btn" role="tab" aria-selected="false">Logs</button>
+      </div>
+
+      <!-- TAB 1: MISSION & SLAM -->
+      <section id="pane-mission" class="tab-pane scroller">
+        <div class="group">
+          <label class="field-label" for="sel-preset">Environment / Maze</label>
+          <select id="sel-preset" class="select-input">
+            <option value="maze_braided" selected>Complex Braided Maze (28&times;28)</option>
+            <option value="maze_spiral">Spiral Decoy Labyrinth</option>
+            <option value="maze_custom">Blank Custom Maze Builder</option>
+            <option value="apartment">2BR Apartment (9.8m &times; 9.8m)</option>
+            <option value="studio">Open Studio Loft</option>
+            <option value="office">Commercial Office Suite</option>
+          </select>
+
+          <label class="field-label" for="sel-mode">Autonomous Mode</label>
+          <select id="sel-mode" class="select-input">
+            <option value="MAZE_SOLVE" selected>Solve Maze (SLAM Frontier + A*)</option>
+            <option value="AUTO_CLEAN">Auto Clean (SLAM + Boustrophedon)</option>
+            <option value="EXPLORE_ONLY">Explore &amp; Build SLAM Map Only</option>
+          </select>
+
+          <label class="field-label" for="sel-algo">Maze Solver Algorithm</label>
+          <select id="sel-algo" class="select-input">
+            <option value="SMART_ASTAR" selected>Smart Frontier + Weighted A*</option>
+            <option value="DIJKSTRA">Dijkstra / Flood-Fill</option>
+            <option value="WALL_FOLLOW">Right-Hand Wall Follower</option>
+          </select>
+
+          <div class="btn-row" style="margin-top:6px;">
+            <div style="flex:1;">
+              <label class="field-label" for="sel-size">Grid Size</label>
+              <select id="sel-size" class="select-input">
+                <option value="28" selected>28 &times; 28</option>
+                <option value="40">40 &times; 40</option>
+                <option value="52">52 &times; 52</option>
+              </select>
+            </div>
+            <div style="flex:1;">
+              <label class="field-label" for="input-seed">Maze Seed</label>
+              <div style="display:flex; gap:4px;">
+                <input id="input-seed" type="number" class="text-input" value="42" style="width:100%;">
+                <button id="btn-rand-seed" type="button" class="btn btn-subtle btn-sm" title="New random maze">&#x21bb;</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="field-label range-header" for="slider-braid">
+            <span>Maze Loops (Braiding)</span>
+            <strong id="val-braid">24%</strong>
+          </label>
+          <input id="slider-braid" type="range" min="0" max="50" step="2" value="24">
+
+          <label class="field-label range-header" for="slider-speed">
+            <span>Simulation Rate</span>
+            <strong id="val-speed">1.0x</strong>
+          </label>
+          <input id="slider-speed" type="range" min="0.5" max="3.0" step="0.25" value="1.0">
+        </div>
+
+        <div class="group">
+          <div class="group-title">Maze Builder &amp; Interactive Tools</div>
+          <div class="tool-grid">
+            <button id="btn-tool-wall" type="button" class="btn btn-tool">Draw Wall</button>
+            <button id="btn-tool-erase" type="button" class="btn btn-tool">Erase Cell</button>
+            <button id="btn-tool-start" type="button" class="btn btn-tool">Set Start</button>
+            <button id="btn-tool-goal" type="button" class="btn btn-tool">Set Goal</button>
+            <button id="btn-tool-carpet" type="button" class="btn btn-tool">Paint Carpet</button>
+            <button id="btn-tool-nogo" type="button" class="btn btn-tool">Draw No-Go</button>
+            <button id="btn-tool-spot" type="button" class="btn btn-tool">Spot Clean</button>
+            <button id="btn-add-dyn" type="button" class="btn btn-tool">+ Moving Obs</button>
+            <button id="btn-fault" type="button" class="btn btn-tool">Test LiDAR Fault</button>
+          </div>
+          <p id="tool-hint" class="hint-text" hidden>Click or drag on the 3D floor to edit.</p>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Import / Export Maze Design</div>
+          <input id="file-maze-upload" type="file" accept=".txt,.json,.png,.jpg,.jpeg,.webp" hidden>
+          <div class="btn-row" style="margin-bottom: 6px;">
+            <button id="btn-open-editor" type="button" class="btn btn-primary btn-sm">2D Maze Editor</button>
+            <button id="btn-upload-maze" type="button" class="btn btn-subtle btn-sm">Upload File/Img</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-save-maze-txt" type="button" class="btn btn-subtle btn-sm">Save .txt</button>
+            <button id="btn-save-maze-json" type="button" class="btn btn-subtle btn-sm">Save .json</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Simulation &amp; Swarm Options</div>
+          <label class="check-row"><input id="chk-coop" type="checkbox"><span>2-Robot Cooperative SLAM</span></label>
+          <label class="check-row"><input id="chk-noise" type="checkbox"><span>Realistic LiDAR Noise &amp; Carpet Slip</span></label>
+          <label class="check-row"><input id="chk-slam" type="checkbox" checked><span>SLAM Occupancy &amp; Cleaned Path</span></label>
+          <label class="check-row"><input id="chk-route" type="checkbox" checked><span>Active A* &amp; Optimal Path</span></label>
+        </div>
+
+        <div class="group">
+          <button id="btn-benchmark" type="button" class="btn btn-primary btn-full" style="margin-bottom:6px;">Run 3-Algo Benchmark</button>
+          <button id="btn-reset" type="button" class="btn btn-full">Reset Map &amp; Dock Robot</button>
+        </div>
+      </section>
+
+      <!-- TAB 2: HARDWARE INTEGRATION BRIDGE -->
+      <section id="pane-hardware" class="tab-pane scroller" hidden>
+        <div class="group">
+          <div class="group-title">Hardware Abstraction Layer (HAL)</div>
+          <label class="field-label" for="ws-url">WebSocket Bridge Endpoint</label>
+          <input id="ws-url" type="text" class="text-input" value="ws://localhost:8766" spellcheck="false">
+          <div class="btn-row">
+            <button id="btn-ws-connect" type="button" class="btn btn-primary btn-sm">Connect Hardware</button>
+            <button id="btn-ws-sim" type="button" class="btn btn-subtle btn-sm">Use Digital Twin</button>
+          </div>
+          <div id="hal-status-line" class="status-line">Digital Twin (Simulated HAL)</div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Outbound Actuator Frame (<code>/cmd_vel</code>)</div>
+          <pre id="hal-out-json" class="code-box">{}</pre>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Inbound Sensor Telemetry (<code>/odom_scan</code>)</div>
+          <pre id="hal-in-json" class="code-box">{}</pre>
+        </div>
+
+        <div class="group">
+          <div class="group-title">3D Robotics Simulator Export</div>
+          <div class="btn-row" style="margin-bottom: 6px;">
+            <button id="btn-export-webots" type="button" class="btn btn-primary btn-sm">Export Webots (.wbt)</button>
+            <button id="btn-export-gazebo" type="button" class="btn btn-subtle btn-sm">Export Gazebo (.world)</button>
+          </div>
+          <button id="btn-export-map" type="button" class="btn btn-full">Export ROS OccupancyGrid (.json)</button>
+        </div>
+      </section>
+
+      <!-- TAB 3: TELEMETRY LOGS -->
+      <section id="pane-logs" class="tab-pane scroller" hidden>
+        <ul id="event-list" class="log-list"></ul>
+      </section>
+    </aside>
+
+    <!-- LARGE UNOBSTRUCTED 3D VIEWPORT -->
+    <main class="viewport">
+      <canvas id="studio-canvas" aria-label="3D autonomous vacuum SLAM viewport"></canvas>
+
+      <!-- Live 2D SLAM Mini-Map (Top-Right Corner) -->
+      <div class="minimap-card" title="Real-time 2D SLAM Occupancy Grid">
+        <div class="minimap-header">
+          <span>SLAM MAP</span>
+          <span id="minimap-pct">0%</span>
+        </div>
+        <canvas id="minimap-canvas" width="140" height="140"></canvas>
+      </div>
+
+      <!-- Clean Bottom Telemetry Strip -->
+      <div class="telemetry-strip">
+        <div class="t-item"><span>Cleaned</span><strong id="t-cleaned">0.0%</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Area</span><strong id="t-area">0.0 m&sup2;</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Mapped</span><strong id="t-mapped">0.0%</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Battery</span><strong id="t-battery">100%</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Suction</span><strong id="t-suction">0 Pa</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Avoidances</span><strong id="t-avoid">0</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Replans</span><strong id="t-replans">0</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>Time</span><strong id="t-time">0.0s</strong></div>
+        <div class="t-sep"></div>
+        <div class="t-item"><span>FPS</span><strong id="t-fps">60</strong></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- NATIVE DIALOG: SYSTEM & HARDWARE INTEGRATION DOCUMENTATION -->
+  <dialog id="docs-dialog" aria-labelledby="docs-title" closedby="any">
+    <div class="dialog-wrap">
+      <h1 id="docs-title">AeroClean Studio — Architecture &amp; Hardware Integration</h1>
+      <div class="docs-content scroller">
+        <h2>Project Goal</h2>
+        <p>Provide a commercial-grade autonomous floor-care engineering workstation combining real-time 360&deg; LiDAR SLAM mapping, boustrophedon lane coverage, A* room-to-room transit, dynamic obstacle avoidance, and a hardware-ready WebSocket/ROS 2 HAL bridge.</p>
+
+        <h2>Autonomous Navigation Pipeline</h2>
+        <ul>
+          <li><strong>1. LiDAR Raycasting SLAM:</strong> 60-ray 360&deg; scan (2.45 m range, 0.35 m/cell) updates the occupancy grid (<code>UNKNOWN</code>, <code>FREE</code>, <code>WALL</code>, <code>CARPET</code>, <code>CLEANED</code>, <code>NOGO</code>).</li>
+          <li><strong>2. Boustrophedon Coverage:</strong> Sweeps parallel lanes row-by-row; when a room pocket finishes, transitions via <strong>A* shortest path</strong> to the nearest uncleaned cell or unexplored frontier.</li>
+          <li><strong>3. Carpet Boost &amp; Auto-Dock:</strong> Detects carpet zones to ramp suction from <code>1800 Pa</code> to <code>3500 Pa</code>, and automatically returns to dock when battery drops below <code>20%</code> or coverage finishes.</li>
+        </ul>
+
+        <h2>Connecting Real Hardware (ROS 2 / ESP32 / Raspberry Pi)</h2>
+        <p>Start the included bridge script <code>vacuum_studio/hardware_bridge/ros2_ws_bridge.py</code> and click <strong>Connect Hardware</strong> in the <em>Hardware</em> tab. Outbound actuator commands stream at 10 Hz on <code>/cmd_vel</code> (<code>linear_x</code>, <code>angular_z</code>, <code>suction_pa</code>, <code>brush_rpm</code>), while hardware odometry/LiDAR feeds back via <code>/odom</code>.</p>
+      </div>
+      <form method="dialog" class="dialog-footer">
+        <button value="close" class="btn btn-primary" autofocus>Close</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 2D PRECISION MAZE EDITOR DIALOG -->
+  <dialog id="editor-dialog" aria-labelledby="editor-title" closedby="any">
+    <div class="dialog-wrap" style="max-width: 540px;">
+      <h1 id="editor-title">2D Precision Maze Designer (28&times;28)</h1>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" class="btn btn-sm btn-tool active" data-ed-brush="WALL">Wall</button>
+        <button type="button" class="btn btn-sm btn-tool" data-ed-brush="FREE">Erase</button>
+        <button type="button" class="btn btn-sm btn-tool" data-ed-brush="CARPET">Carpet</button>
+        <button type="button" class="btn btn-sm btn-tool" data-ed-brush="DOCK">Start</button>
+        <button type="button" class="btn btn-sm btn-tool" data-ed-brush="GOAL">Goal</button>
+        <button id="btn-ed-clear" type="button" class="btn btn-sm btn-subtle">Clear Interior</button>
+      </div>
+      <canvas id="editor-canvas" width="448" height="448" style="border:1px solid #253041; border-radius:6px; cursor:crosshair; display:block; margin:0 auto;"></canvas>
+      <div class="dialog-footer" style="margin-top:12px;">
+        <button id="btn-ed-cancel" type="button" class="btn btn-subtle">Cancel</button>
+        <button id="btn-ed-apply" type="button" class="btn btn-primary">Apply to 3D World</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ALGORITHM BENCHMARK DIALOG -->
+  <dialog id="bench-dialog" aria-labelledby="bench-title" closedby="any">
+    <div class="dialog-wrap" style="max-width: 680px;">
+      <h1 id="bench-title">Maze Solver Benchmark Comparison</h1>
+      <p id="bench-summary" class="hint-text" style="margin-bottom:10px;"></p>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
+          <thead>
+            <tr style="border-bottom:1px solid #253041; color:#94a3b8; text-align:left;">
+              <th style="padding:6px;">Algorithm</th>
+              <th style="padding:6px;">Status</th>
+              <th style="padding:6px;">Time</th>
+              <th style="padding:6px;">Distance</th>
+              <th style="padding:6px;">Optimal Ratio</th>
+              <th style="padding:6px;">Mapped</th>
+              <th style="padding:6px;">Replans</th>
+            </tr>
+          </thead>
+          <tbody id="bench-tbody"></tbody>
+        </table>
+      </div>
+      <div class="dialog-footer" style="margin-top:14px;">
+        <button id="btn-bench-close" type="button" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
